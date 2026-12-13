@@ -1,0 +1,70 @@
+name: Render Stills (one bundle)
+
+on:
+  workflow_dispatch:
+    inputs:
+      entry:
+        description: "Remotion entry file"
+        required: true
+        default: "shorts/doorway_effect/index.ts"
+        type: string
+      composition:
+        description: "Composition ID"
+        required: true
+        default: "DoorwayEffect"
+        type: string
+      frames:
+        description: "Comma-separated frame numbers"
+        required: true
+        default: "0,90,180,300,420,540,600,720,780,900,1050,1200,1360,1520,1700"
+        type: string
+      scale:
+        description: "Resolution scale"
+        required: true
+        default: "0.5"
+        type: choice
+        options:
+          - "0.5"
+          - "1"
+
+jobs:
+  stills:
+    name: Stills
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch CC0 assets
+        run: npm run fetch-assets
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Render stills
+        run: |
+          node scripts/stills.mjs \
+            "${{ inputs.entry }}" \
+            "${{ inputs.composition }}" \
+            "${{ inputs.frames }}" \
+            out/stills \
+            "${{ inputs.scale }}"
+          ls -la out/stills
+
+      - name: Upload stills
+        uses: actions/upload-artifact@v4
+        with:
+          name: stills-${{ inputs.composition }}-scale${{ inputs.scale }}
+          path: out/stills/*.png
+          retention-days: 7

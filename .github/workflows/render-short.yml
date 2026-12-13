@@ -1,0 +1,240 @@
+name: Render Short (20 parallel chunks)
+
+on:
+  workflow_dispatch:
+    inputs:
+      entry:
+        description: "Remotion entry file"
+        required: true
+        default: "shorts/doorway_effect/index.ts"
+        type: string
+      composition:
+        description: "Composition ID"
+        required: true
+        default: "DoorwayEffect"
+        type: string
+      audio:
+        description: "Voice track path (muxed after the merge)"
+        required: true
+        default: "public/audio/doorway_voice.wav"
+        type: string
+      total_frames:
+        description: "Composition length in frames"
+        required: true
+        default: "1769"
+        type: string
+      checks:
+        description: "Checks file for the preflight (empty = skip)"
+        required: false
+        default: "shorts/doorway_effect/checks.ts"
+        type: string
+      scale:
+        description: "Resolution scale (1 = 1080x1920, 0.5 = 540x960)"
+        required: true
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "0.5"
+      crf:
+        description: "x264 quality (lower = better)"
+        required: true
+        default: "16"
+        type: string
+
+jobs:
+  preflight:
+    name: Typecheck + checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Camera + contact checks
+        if: inputs.checks != ''
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          npx esbuild "$CHECKS" --bundle --platform=node --outfile=out/checks.cjs --log-level=error
+          node out/checks.cjs
+
+  render_chunk:
+    name: Chunk ${{ matrix.chunk }} / 20
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch CC0 assets
+        run: npm run fetch-assets
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Compute frame range & render chunk
+        env:
+          ENTRY: ${{ inputs.entry }}
+          COMP: ${{ inputs.composition }}
+          TOTAL: ${{ inputs.total_frames }}
+          SCALE: ${{ inputs.scale }}
+          CRF: ${{ inputs.crf }}
+          CHUNK: ${{ matrix.chunk }}
+        run: |
+          CHUNKS=20
+          IDX=$CHUNK
+          SIZE=$(( (TOTAL + CHUNKS - 1) / CHUNKS ))
+          START=$(( IDX * SIZE ))
+          if [ "$START" -ge "$TOTAL" ]; then
+            echo "chunk $IDX starts at $START >= $TOTAL frames: nothing to render"
+            exit 0
+          fi
+          END=$(( START + SIZE - 1 ))
+          if [ "$END" -ge "$TOTAL" ]; then
+            END=$(( TOTAL - 1 ))
+          fi
+
+          # Start 5 frames early for chunks > 0 to avoid first-frame lighting drift
+          WARMUP=0
+          RENDER_START=$START
+          if [ "$IDX" -gt 0 ]; then
+            WARMUP=5
+            RENDER_START=$(( START - WARMUP ))
+          fi
+
+          mkdir -p out
+          PAD=$(printf "%02d" "$IDX")
+          echo "Rendering $COMP chunk $PAD: frames $RENDER_START-$END (warmup=$WARMUP, keep from $START)"
+
+          npx remotion render "$ENTRY" "$COMP" "out/raw_${PAD}.mp4" \
+            --frames="${RENDER_START}-${END}" \
+            --scale="$SCALE" \
+            --crf="$CRF" \
+            --gl=swangle \
+            --concurrency=2 \
+            --timeout=120000 \
+            --muted
+
+          if [ "$WARMUP" -gt 0 ]; then
+            ffmpeg -y -i "out/raw_${PAD}.mp4" \
+              -vf "select=gte(n\,${WARMUP}),setpts=PTS-STARTPTS" \
+              -c:v libx264 -crf "$CRF" -preset fast -pix_fmt yuv420p \
+              "out/chunk_${PAD}.mp4"
+          else
+            mv "out/raw_${PAD}.mp4" "out/chunk_${PAD}.mp4"
+          fi
+
+      - name: Upload chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: out/chunk_*.mp4
+          if-no-files-found: ignore
+          retention-days: 1
+
+  merge:
+    name: Merge chunks + audio
+    needs: render_chunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all chunks
+        uses: actions/download-artifact@v4
+        with:
+          path: chunks
+          pattern: chunk-*
+          merge-multiple: true
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Concatenate video chunks and mux audio
+        env:
+          AUDIO: ${{ inputs.audio }}
+          TOTAL: ${{ inputs.total_frames }}
+          CRF: ${{ inputs.crf }}
+        run: |
+          mkdir -p out
+          mapfile -t files < <(ls -1 chunks/chunk_*.mp4 | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "FAIL: no chunks downloaded"
+            exit 1
+          fi
+          N=${#files[@]}
+          echo "chunks: $N"
+          printf '%s\n' "${files[@]}"
+
+          # concat FILTER (not the demuxer): the demuxer trusts each chunk's container
+          # timestamps and dropped 1467 of 1770 frames on the first attempt.
+          ARGS=()
+          FILTER=""
+          for i in "${!files[@]}"; do
+            ARGS+=(-i "${files[$i]}")
+            FILTER+="[$i:v]"
+          done
+          FILTER+="concat=n=${N}:v=1:a=0[v]"
+
+          ffmpeg -y "${ARGS[@]}" -i "$AUDIO" \
+            -filter_complex "$FILTER" -map "[v]" -map "${N}:a" \
+            -c:v libx264 -crf "$CRF" -preset fast -pix_fmt yuv420p -r 30 \
+            -c:a aac -b:a 192k -af apad -shortest \
+            out/final.mp4
+
+      - name: Verify output (frames + audio)
+        env:
+          TOTAL: ${{ inputs.total_frames }}
+        run: |
+          FRAMES=$(ffprobe -v error -count_frames -select_streams v:0 \
+            -show_entries stream=nb_read_frames -of csv=p=0 out/final.mp4)
+          AUDIO=$(ffprobe -v error -select_streams a:0 \
+            -show_entries stream=codec_name -of csv=p=0 out/final.mp4)
+          DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 out/final.mp4)
+          echo "frames=$FRAMES audio=$AUDIO duration=${DUR}s"
+          if [ "$FRAMES" -ne "$TOTAL" ]; then
+            echo "FAIL: expected $TOTAL frames, got $FRAMES"
+            exit 1
+          fi
+          if [ -z "$AUDIO" ]; then
+            echo "FAIL: no audio stream in the output"
+            exit 1
+          fi
+
+      - name: Upload final rendered video
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-${{ inputs.composition }}-scale${{ inputs.scale }}
+          path: out/final.mp4
+          retention-days: 7
