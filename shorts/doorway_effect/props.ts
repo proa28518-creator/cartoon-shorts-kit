@@ -34,7 +34,7 @@ export function buildApartment() {
   const g = new THREE.Group();
 
   // Floors: Living Room (warm oak) and Kitchen (cream/sage tiles)
-  const woodFloor = paintedWood({ base: "#c88d55", plank: 0.22, seam: 0.02, seed: 11 });
+  const woodFloor = paintedWood({ base: "#c88d55", width: 0.22, seamWidth: 0.02, seed: 11 });
   const lrFloor = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.12, 5.8), woodFloor);
   lrFloor.position.set(-2.4, -0.06, 0);
   lrFloor.receiveShadow = true;
