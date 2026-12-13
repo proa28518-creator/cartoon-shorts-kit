@@ -41,6 +41,11 @@ on:
         required: true
         default: "16"
         type: string
+      audio_filter:
+        description: "ffmpeg audio chain applied while muxing"
+        required: true
+        default: "volume=10dB,aresample=192000,alimiter=limit=0.794:level=false,aresample=48000,apad"
+        type: string
 
 jobs:
   preflight:
@@ -100,6 +105,9 @@ jobs:
 
       - name: Ensure Remotion browser
         run: npx remotion browser ensure
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Compute frame range & render chunk
         env:
@@ -184,6 +192,7 @@ jobs:
       - name: Concatenate video chunks and mux audio
         env:
           AUDIO: ${{ inputs.audio }}
+          AUDIO_FILTER: ${{ inputs.audio_filter }}
           TOTAL: ${{ inputs.total_frames }}
           CRF: ${{ inputs.crf }}
         run: |
@@ -210,7 +219,7 @@ jobs:
           ffmpeg -y "${ARGS[@]}" -i "$AUDIO" \
             -filter_complex "$FILTER" -map "[v]" -map "${N}:a" \
             -c:v libx264 -crf "$CRF" -preset fast -pix_fmt yuv420p -r 30 \
-            -c:a aac -b:a 192k -af apad -shortest \
+            -c:a aac -b:a 192k -ar 48000 -af "$AUDIO_FILTER" -shortest \
             out/final.mp4
 
       - name: Verify output (frames + audio)
