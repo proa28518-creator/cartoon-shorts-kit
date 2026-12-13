@@ -62,8 +62,10 @@ export const WaldRevealFrame: React.FC = () => (
       <path d="M495 593q54-63 109-54" fill="none" stroke="#f4cf75" strokeWidth="5"/>
       <rect x="526" y="506" width="128" height="52" rx="16" fill="#d6b568"/>
       <text x="590" y="541" textAnchor="middle" direction="rtl" style={{ fontFamily: arabic, fontWeight: 900, fontSize: 24, fill: ink }}>المحرك؟</text>
-      <path d="M127 1059h530" stroke="#d6c59e" strokeOpacity=".42" strokeWidth="3"/>
-      <circle cx="157" cy="1080" r="10" fill="#aa3c32"/><text x="632" y="1090" textAnchor="end" direction="rtl" style={{ fontFamily: arabic, fontWeight: 700, fontSize: 22, fill: "#e8dec6" }}>ثقوب الطائرات التي عادت</text>
+      {/* Long pointer ties the analyst's gesture directly to the untouched engine. */}
+      <path d="M576 1146L473 626" stroke={ink} strokeWidth="17" strokeLinecap="round"/>
+      <path d="M576 1146L473 626" stroke="#c08448" strokeWidth="8" strokeLinecap="round"/>
+      <circle cx="473" cy="626" r="12" fill="#f4cf75" stroke={ink} strokeWidth="5"/>
       {/* foreground desk */}
       <path d="M0 1284q270-54 550-14t530-10v222H0z" fill="#64462f" stroke="#3d2b20" strokeWidth="12"/>
       <path d="M72 1322q300-58 559-17t385-13" fill="none" stroke="#ba8b57" strokeWidth="8" opacity=".6"/>
