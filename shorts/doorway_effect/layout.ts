@@ -56,8 +56,14 @@ export const doorCam = (F: number): Shot => {
     return { pos: lerp3([-1.4, 1.35, 2.25], [-0.95, 1.32, 2.0], t), target: lerp3([-2.8, 0.95, 0.1], [-1.6, 0.98, 0.05], t), fov: lerp(52, 48, t), roll: 0.6 * Math.sin(Math.PI * t) };
   }
   if (F < 245) {
-    const t = seg(F, 90, 244);
-    return { pos: lerp3([-0.75, 1.32, 1.75], [2.45, 1.36, 1.75], t), target: lerp3([1.2, 0.95, 0.0], [1.6, 1.0, 0.0], t), fov: lerp(50, 44, t), roll: 0.4 * Math.sin(Math.PI * t) };
+    // Through the doorway: while crossing x = 0 the camera must stay inside the
+    // opening (|z| < DOOR_HALF_W), otherwise it flies through the solid wall.
+    if (F < 160) {
+      const t = seg(F, 90, 159);
+      return { pos: lerp3([-1.35, 1.33, 0.95], [0.0, 1.32, 0.3], t), target: lerp3([-0.85, 1.0, 0.0], [1.0, 1.0, 0.0], t), fov: lerp(50, 48, t), roll: 0.3 * Math.sin(Math.PI * t) };
+    }
+    const t = seg(F, 160, 244);
+    return { pos: lerp3([0.0, 1.32, 0.3], [0.55, 1.3, 1.05], t), target: lerp3([1.0, 1.0, 0.0], [1.55, 1.05, 0.0], t), fov: lerp(48, 44, t), roll: 0.2 * (1 - t) };
   }
   if (F < 358) {
     const t = seg(F, 245, 357);
@@ -77,20 +83,32 @@ export const doorCam = (F: number): Shot => {
     return { pos: lerp3([1.05, MIND_Y + 0.9, 1.65], [1.25, MIND_Y + 0.75, 1.35], t), target: [BIN_AT[0], MIND_Y + 0.35, 0.0], fov: lerp(46, 40, t), roll: 0 };
   }
   if (F < 1047) {
-    const t = seg(F, 760, 1046);
-    return { pos: lerp3([2.65, 1.32, 1.85], [-0.55, 1.24, 1.55], t), target: lerp3([1.5, 0.95, 0.0], [-1.2, 1.02, 0.0], t), fov: lerp(50, 42, t), roll: -0.5 * Math.sin(Math.PI * t) };
+    // Walks backwards through the door: follow him through the opening (z ≈ 0.3).
+    if (F < 860) {
+      const t = seg(F, 760, 859);
+      return { pos: lerp3([2.6, 1.32, 0.95], [0.0, 1.3, 0.3], t), target: lerp3([1.55, 1.0, 0.0], [-0.4, 1.0, 0.0], t), fov: lerp(50, 48, t), roll: -0.3 * Math.sin(Math.PI * t) };
+    }
+    const t = seg(F, 860, 1046);
+    return { pos: lerp3([0.0, 1.3, 0.3], [-0.55, 1.26, 0.95], t), target: lerp3([-0.4, 1.0, 0.0], [-1.2, 1.02, 0.0], t), fov: lerp(48, 42, t), roll: 0 };
   }
   if (F < 1264) {
-    const t = seg(F, 1047, 1263);
-    return { pos: lerp3([-1.85, 1.32, 2.3], [2.15, 1.32, 2.05], t), target: lerp3([-1.0, 0.98, 0.0], [1.45, 0.98, 0.0], t), fov: lerp(52, 47, t), roll: 0.4 * Math.sin(Math.PI * t) };
+    // Camera leads him through the door so the sound rings stay on his face.
+    if (F < 1145) {
+      const t = seg(F, 1047, 1144);
+      return { pos: lerp3([0.15, 1.32, 0.45], [2.75, 1.31, 0.7], t), target: lerp3([-1.15, 1.0, 0.0], [1.45, 1.0, 0.0], t), fov: lerp(52, 47, t), roll: 0.35 * Math.sin(Math.PI * t) };
+    }
+    const t = seg(F, 1145, 1263);
+    return { pos: lerp3([2.75, 1.31, 0.7], [2.8, 1.3, 0.9], t), target: [1.45, 1.0, 0.0], fov: lerp(47, 46, t), roll: 0 };
   }
   if (F < 1479) {
     const t = seg(F, 1264, 1478);
     return { pos: lerp3([0.85, 1.38, 1.25], [1.35, 1.28, 0.55], t), target: lerp3([1.85, 0.95, -0.6], [2.15, 0.92, -1.4], t), fov: lerp(48, 42, t), roll: 0 };
   }
   if (F < 1566) {
+    // Marches back through the door: stay in the living room, watch him come out
+    // through the opening (no wall crossing, slow pull-back).
     const t = seg(F, 1479, 1565);
-    return { pos: lerp3([0.35, 1.4, 2.5], [-0.75, 1.35, 2.3], t), target: [0.0, 0.98, 0.0], fov: lerp(54, 52, t), roll: 0.5 * Math.sin(Math.PI * t) };
+    return { pos: lerp3([-1.25, 1.4, 1.0], [-1.35, 1.36, 1.5], t), target: lerp3([0.6, 1.0, -0.2], [-0.4, 1.0, 0.0], t), fov: lerp(54, 52, t), roll: 0.3 * Math.sin(Math.PI * t) };
   }
   // Ending + Loop: pulls back smoothly to exact f0 framing
   const t = seg(F, 1566, FRAMES - 1);
