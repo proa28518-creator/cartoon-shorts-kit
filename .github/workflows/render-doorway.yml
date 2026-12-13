@@ -1,0 +1,135 @@
+name: Render Doorway Effect (20 Parallel Actions)
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: "Remotion composition ID"
+        required: true
+        default: "DoorwayEffect"
+        type: choice
+        options:
+          - DoorwayEffect
+          - DoorwayEffectNoCaptions
+          - DoorwayEffectSkeleton
+      scale:
+        description: "Resolution scale (0.5 = 540x960 fast test, 1 = 1080x1920 final)"
+        required: true
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "0.5"
+
+jobs:
+  render_chunk:
+    name: Chunk ${{ matrix.chunk }} / 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch CC0 assets
+        run: npm run fetch-assets
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Compute frame range & render chunk
+        run: |
+          TOTAL=1769
+          CHUNKS=20
+          IDX=${{ matrix.chunk }}
+          SIZE=$(( (TOTAL + CHUNKS - 1) / CHUNKS ))
+          START=$(( IDX * SIZE ))
+          END=$(( START + SIZE - 1 ))
+          if [ "$END" -ge "$TOTAL" ]; then
+            END=$(( TOTAL - 1 ))
+          fi
+
+          # Start 5 frames early for chunks > 0 to avoid first-frame browser lighting drift
+          WARMUP=0
+          RENDER_START=$START
+          if [ "$IDX" -gt 0 ]; then
+            WARMUP=5
+            RENDER_START=$(( START - WARMUP ))
+          fi
+
+          mkdir -p out
+          PAD=$(printf "%02d" "$IDX")
+          echo "Rendering chunk $PAD: frames $RENDER_START-$END (warmup=$WARMUP, keep from $START)"
+
+          npx remotion render shorts/doorway_effect/index.ts "${{ inputs.composition }}" "out/raw_${PAD}.mp4" \
+            --frames="${RENDER_START}-${END}" \
+            --scale="${{ inputs.scale }}" \
+            --crf=16 \
+            --gl=swangle \
+            --concurrency=2 \
+            --timeout=120000 \
+            --muted
+
+          if [ "$WARMUP" -gt 0 ]; then
+            ffmpeg -y -i "out/raw_${PAD}.mp4" \
+              -vf "select=gte(n\,${WARMUP}),setpts=PTS-STARTPTS" \
+              -c:v libx264 -crf 16 -preset fast -pix_fmt yuv420p \
+              "out/chunk_${PAD}.mp4"
+          else
+            mv "out/raw_${PAD}.mp4" "out/chunk_${PAD}.mp4"
+          fi
+
+      - name: Upload chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: out/chunk_*.mp4
+          retention-days: 1
+
+  merge:
+    name: Merge 20 chunks + Audio
+    needs: render_chunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all chunks
+        uses: actions/download-artifact@v4
+        with:
+          path: chunks
+          pattern: chunk-*
+          merge-multiple: true
+
+      - name: Concatenate video chunks and mux audio
+        run: |
+          mkdir -p out
+          ls -1 chunks/chunk_*.mp4 | sort | sed "s|^|file '../|" | sed "s|$|'|" > out/concat.txt
+          cat out/concat.txt
+
+          ffmpeg -y -f concat -safe 0 -i out/concat.txt -i public/audio/doorway_voice.wav \
+            -c:v libx264 -crf 16 -preset fast -pix_fmt yuv420p \
+            -c:a aac -b:a 192k -shortest \
+            out/doorway_ar.mp4
+
+      - name: Upload final rendered video
+        uses: actions/upload-artifact@v4
+        with:
+          name: doorway_ar-${{ inputs.composition }}-scale${{ inputs.scale }}
+          path: out/doorway_ar.mp4
+          retention-days: 7
