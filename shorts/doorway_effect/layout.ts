@@ -58,12 +58,12 @@ export const doorCam = (F: number): Shot => {
   if (F < 245) {
     // Through the doorway: while crossing x = 0 the camera must stay inside the
     // opening (|z| < DOOR_HALF_W), otherwise it flies through the solid wall.
-    if (F < 160) {
-      const t = seg(F, 90, 159);
-      return { pos: lerp3([-1.35, 1.33, 0.95], [0.0, 1.32, 0.3], t), target: lerp3([-0.85, 1.0, 0.0], [1.0, 1.0, 0.0], t), fov: lerp(50, 48, t), roll: 0.3 * Math.sin(Math.PI * t) };
+    if (F < 150) {
+      const t = seg(F, 90, 149);
+      return { pos: lerp3([-1.4, 1.33, 1.35], [0.0, 1.32, 0.32], t), target: lerp3([-0.85, 1.0, 0.0], [1.3, 1.0, 0.0], t), fov: lerp(50, 48, t), roll: 0.3 * Math.sin(Math.PI * t) };
     }
-    const t = seg(F, 160, 244);
-    return { pos: lerp3([0.0, 1.32, 0.3], [0.55, 1.3, 1.05], t), target: lerp3([1.0, 1.0, 0.0], [1.55, 1.05, 0.0], t), fov: lerp(48, 44, t), roll: 0.2 * (1 - t) };
+    const t = seg(F, 150, 244);
+    return { pos: lerp3([0.0, 1.32, 0.32], [0.55, 1.3, 1.05], t), target: lerp3([1.3, 1.0, 0.0], [1.55, 1.05, 0.0], t), fov: lerp(48, 44, t), roll: 0.2 * (1 - t) };
   }
   if (F < 358) {
     const t = seg(F, 245, 357);
