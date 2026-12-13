@@ -50,6 +50,9 @@ jobs:
       - name: Ensure Remotion browser
         run: npx remotion browser ensure
 
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Compute frame range & render chunk
         run: |
           TOTAL=1769
@@ -115,6 +118,9 @@ jobs:
           path: chunks
           pattern: chunk-*
           merge-multiple: true
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Concatenate video chunks and mux audio
         run: |
